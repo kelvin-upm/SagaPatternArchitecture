@@ -1,0 +1,159 @@
+version: '3.9'
+
+services:
+
+  # ─── Temporal Server ──────────────────────────────────────────────────────────
+  temporal-server:
+    image: temporalio/auto-setup:1.24.2
+    container_name: orchestration-temporal-server
+    ports:
+      - "7233:7233"
+    environment:
+      - DB=postgres12
+      - DB_PORT=5432
+      - POSTGRES_USER=saga
+      - POSTGRES_PWD=saga
+      - POSTGRES_SEEDS=postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # ─── Temporal UI ─────────────────────────────────────────────────────────────
+  temporal-ui:
+    image: temporalio/ui:2.27.0
+    container_name: orchestration-temporal-ui
+    ports:
+      - "8080:8080"
+    environment:
+      - TEMPORAL_ADDRESS=temporal-server:7233
+    depends_on:
+      - temporal-server
+
+  # ─── PostgreSQL (single instance, 4 databases) ───────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: orchestration-postgres
+    ports:
+      - "5433:5432"
+    environment:
+      - POSTGRES_USER=saga
+      - POSTGRES_PASSWORD=saga
+      - POSTGRES_DB=saga
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U saga"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ─── Order Service (contains the Saga Orchestrator) ──────────────────────────
+  order-service:
+    build:
+      context: ./order-service
+      dockerfile: Dockerfile
+    container_name: orch-order-service
+    ports:
+      - "8091:8091"
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/order_db_o
+      SPRING_DATASOURCE_USERNAME: saga
+      SPRING_DATASOURCE_PASSWORD: saga
+      TEMPORAL_ADDRESS: temporal-server:7233
+    depends_on:
+      temporal-server:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+    restart: on-failure
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8091/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ─── Payment Service ──────────────────────────────────────────────────────────
+  payment-service:
+    build:
+      context: ./payment-service
+      dockerfile: Dockerfile
+    container_name: orch-payment-service
+    ports:
+      - "8092:8092"
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/payment_db_o
+      SPRING_DATASOURCE_USERNAME: saga
+      SPRING_DATASOURCE_PASSWORD: saga
+      TEMPORAL_ADDRESS: temporal-server:7233
+    depends_on:
+      temporal-server:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+    restart: on-failure
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8092/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ─── Inventory Service ────────────────────────────────────────────────────────
+  inventory-service:
+    build:
+      context: ./inventory-service
+      dockerfile: Dockerfile
+    container_name: orch-inventory-service
+    ports:
+      - "8093:8093"
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/inventory_db_o
+      SPRING_DATASOURCE_USERNAME: saga
+      SPRING_DATASOURCE_PASSWORD: saga
+      TEMPORAL_ADDRESS: temporal-server:7233
+    depends_on:
+      temporal-server:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+    restart: on-failure
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8093/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ─── Prometheus ───────────────────────────────────────────────────────────────
+  prometheus:
+    image: prom/prometheus:v2.51.2
+    container_name: orchestration-prometheus
+    ports:
+      - "9091:9090"
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--web.enable-admin-api"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+
+  # ─── Grafana ──────────────────────────────────────────────────────────────────
+  grafana:
+    image: grafana/grafana:10.4.2
+    container_name: orchestration-grafana
+    ports:
+      - "33001:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+
+volumes:
+  postgres-data:
+
+networks:
+  default:
+    name: orchestration-network

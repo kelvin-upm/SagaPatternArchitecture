@@ -1,0 +1,25 @@
+flowchart TD
+    Client_C[Client] -->|HTTP POST via Ingress or NodePort| Order_C
+    
+    subgraph K8s_Cluster ["Kubernetes Cluster"]
+        subgraph NS_Default ["Namespace: default"]
+            Order_C[Order Service]
+            Payment_C[Payment Service]
+            Inventory_C[Inventory Service]
+            Kafka_C[[Kafka Broker]]
+            DB_C1[(order_db_c)]
+            DB_C2[(payment_db_c)]
+            DB_C3[(inventory_db_c)]
+            
+            Order_C <-->|TCP Port 5432| DB_C1
+            Payment_C <-->|TCP Port 5432| DB_C2
+            Inventory_C <-->|TCP Port 5432| DB_C3
+            
+            Order_C -->|Pub: order.created| Kafka_C
+            Kafka_C -->|Sub: order.created| Payment_C
+            Payment_C -->|Pub: payment.processed| Kafka_C
+            Kafka_C -->|Sub: payment.processed| Inventory_C
+            Inventory_C -->|Pub: inventory.reserved / failed| Kafka_C
+            Kafka_C -->|Sub: inventory.reserved / failed| Order_C
+        end
+    end

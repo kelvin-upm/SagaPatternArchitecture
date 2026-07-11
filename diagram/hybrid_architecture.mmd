@@ -1,0 +1,33 @@
+flowchart TD
+    Client_H[Client] -->|HTTP POST /api/orders via Ingress or NodePort| Order_H
+    
+    subgraph K8s_Cluster ["Kubernetes Cluster"]
+        subgraph NS_Default ["Namespace: default"]
+            Order_H[Order Service]
+            Orchestrator[Saga Orchestrator]
+            Payment_H[Payment Service]
+            Inventory_H[Inventory Service]
+            Temp[Temporal Server]
+            Kafka_H[[Kafka Broker]]
+            
+            DB_H1[(order_db_h)]
+            DB_H2[(payment_db_h)]
+            DB_H3[(inventory_db_h)]
+            DB_T[(Postgres Temporal DB)]
+            
+            Order_H <-->|TCP Port 5432| DB_H1
+            Payment_H <-->|TCP Port 5432| DB_H2
+            Inventory_H <-->|TCP Port 5432| DB_H3
+            Temp <-->|TCP Port 5432| DB_T
+            
+            Order_H -->|Pub: order.lifecycle| Kafka_H
+            Kafka_H -->|Sub: order.lifecycle| Orchestrator
+            
+            Orchestrator <-->|gRPC Port 7233| Temp
+            Temp -.->|payment-task-queue| Payment_H
+            Temp -.->|inventory-task-queue| Inventory_H
+            
+            Orchestrator -->|Pub: completed / failed| Kafka_H
+            Kafka_H -->|Sub: order.fulfillment.*| Order_H
+        end
+    end

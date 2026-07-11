@@ -1,0 +1,48 @@
+sequenceDiagram
+    autonumber
+    actor Client
+    participant OrderService as Order Service
+    participant Kafka as Kafka Broker
+    participant Orchestrator as Saga Orchestrator
+    participant Temporal as Temporal Server
+    participant PaymentService as Payment Service
+    participant InventoryService as Inventory Service
+
+    Note over Client, InventoryService: FORWARD PATH (Happy Path)
+    Client->>OrderService: POST /api/orders
+    OrderService->>OrderService: Save Order (PENDING)
+    OrderService->>Kafka: Publish "order.lifecycle"
+    OrderService-->>Client: 201 Created (Immediate Response)
+    
+    Kafka->>Orchestrator: Consumer: "order.lifecycle"
+    Orchestrator->>Temporal: Start FulfillmentWorkflow
+    
+    Temporal->>PaymentService: Activity: executePayment
+    PaymentService->>PaymentService: Process Payment
+    PaymentService-->>Temporal: paymentId (Success)
+    
+    Temporal->>InventoryService: Activity: executeInventory
+    InventoryService->>InventoryService: Reserve Inventory
+    InventoryService-->>Temporal: reservationId (Success)
+    
+    Temporal-->>Orchestrator: Workflow Completed
+    Orchestrator->>Kafka: Publish "order.fulfillment.completed"
+    
+    Kafka->>OrderService: Consumer: "order.fulfillment.completed"
+    OrderService->>OrderService: Update Order (COMPLETED)
+
+    Note over Client, InventoryService: ROLLBACK PATH (On Inventory Failure)
+    Temporal->>InventoryService: Activity: executeInventory
+    InventoryService->>InventoryService: Fail (Out of Stock)
+    InventoryService-->>Temporal: Failure
+    
+    Note over Temporal: Workflow engine triggers compensation
+    Temporal->>PaymentService: Activity: compensatePayment (paymentId)
+    PaymentService->>PaymentService: Execute Refund
+    PaymentService-->>Temporal: Refunded
+    
+    Temporal-->>Orchestrator: Workflow Failed
+    Orchestrator->>Kafka: Publish "order.fulfillment.failed"
+    
+    Kafka->>OrderService: Consumer: "order.fulfillment.failed"
+    OrderService->>OrderService: Update Order (CANCELLED)

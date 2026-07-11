@@ -1,0 +1,33 @@
+sequenceDiagram
+    autonumber
+    actor Client
+    participant OrderService as Order Service
+    participant Kafka as Kafka Broker
+    participant PaymentService as Payment Service
+    participant InventoryService as Inventory Service
+
+    Note over Client, InventoryService: FORWARD PATH (Happy Path)
+    Client->>OrderService: POST /api/orders
+    OrderService->>OrderService: Save Order (PENDING)
+    OrderService->>Kafka: Publish "order.created"
+    OrderService-->>Client: 201 Created
+    Kafka->>PaymentService: Consumer: "order.created"
+    PaymentService->>PaymentService: Process Payment
+    PaymentService->>Kafka: Publish "payment.processed"
+    Kafka->>InventoryService: Consumer: "payment.processed"
+    InventoryService->>InventoryService: Reserve Inventory
+    InventoryService->>Kafka: Publish "inventory.reserved"
+    Kafka->>OrderService: Consumer: "inventory.reserved"
+    OrderService->>OrderService: Update Order (COMPLETED)
+
+    Note over Client, InventoryService: ROLLBACK PATH (On Inventory Failure)
+    Kafka->>InventoryService: Consumer: "payment.processed"
+    InventoryService->>InventoryService: Fail (Out of Stock)
+    InventoryService->>Kafka: Publish "inventory.failed"
+    par Rollback Payment
+        Kafka->>PaymentService: Consumer: "inventory.failed"
+        PaymentService->>PaymentService: Execute Refund
+    and Cancel Order
+        Kafka->>OrderService: Consumer: "inventory.failed"
+        OrderService->>OrderService: Update Order (CANCELLED)
+    end

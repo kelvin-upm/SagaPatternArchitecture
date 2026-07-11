@@ -1,0 +1,26 @@
+flowchart TD
+    Client_O[Client] -->|HTTP POST /api/orders via Ingress or NodePort| Order_O
+    
+    subgraph K8s_Cluster ["Kubernetes Cluster"]
+        subgraph NS_Default ["Namespace: default"]
+            Order_O[Order Service]
+            Payment_O[Payment Service]
+            Inventory_O[Inventory Service]
+            Temp[Temporal Server]
+            DB_T[(Postgres Temporal DB)]
+            DB_O1[(order_db_o)]
+            DB_O2[(payment_db_o)]
+            DB_O3[(inventory_db_o)]
+            
+            Order_O <-->|gRPC Port 7233| Temp
+            Temp <-->|TCP Port 5432| DB_T
+            
+            Order_O <-->|TCP Port 5432| DB_O1
+            Payment_O <-->|TCP Port 5432| DB_O2
+            Inventory_O <-->|TCP Port 5432| DB_O3
+            
+            Temp -.->|Workflow / Activity Tasks| Order_O
+            Temp -.->|Activity Tasks| Payment_O
+            Temp -.->|Activity Tasks| Inventory_O
+        end
+    end

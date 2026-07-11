@@ -1,0 +1,453 @@
+{
+  "_type": "export",
+  "__export_format": 4,
+  "__export_date": "2026-06-27T14:45:00.000Z",
+  "__export_source": "insomnia.desktop.app",
+  "resources": [
+    {
+      "_id": "wrk_hybrid_saga",
+      "_type": "workspace",
+      "name": "Hybrid Saga — API Testing",
+      "description": "E-commerce Order Processing using the Hybrid Saga Pattern.\nArchitecture: Choreography Ingestion Edge (Kafka order.lifecycle) + Temporal Fulfillment Core (FulfillmentWorkflow).\nServices: Order (8101), Payment (8102), Inventory (8103)\nTemporal UI: http://localhost:8180\n\nResearch: Resilience Analysis of Choreography vs Orchestration Sagas\nAuthor: Kelvin Wong Chyn Yuan (GS67324), UPM",
+      "scope": "collection"
+    },
+    {
+      "_id": "env_base_hybrid",
+      "_type": "environment",
+      "parentId": "wrk_hybrid_saga",
+      "name": "Base Environment",
+      "data": {
+        "order_service": "http://localhost:8101",
+        "payment_service": "http://localhost:8102",
+        "inventory_service": "http://localhost:8103",
+        "temporal_ui": "http://localhost:8180",
+        "order_id": "",
+        "customer_id": "customer-001"
+      }
+    },
+    {
+      "_id": "fld_health_hybrid",
+      "_type": "request_group",
+      "parentId": "wrk_hybrid_saga",
+      "name": "🏥 Health Checks",
+      "description": "Verify all services are up before running test scenarios."
+    },
+    {
+      "_id": "req_health_order_hybrid",
+      "_type": "request",
+      "parentId": "fld_health_hybrid",
+      "name": "Order Service — Health",
+      "method": "GET",
+      "url": "{{ _.order_service }}/actuator/health",
+      "headers": [],
+      "body": {}
+    },
+    {
+      "_id": "req_health_payment_hybrid",
+      "_type": "request",
+      "parentId": "fld_health_hybrid",
+      "name": "Payment Service — Health",
+      "method": "GET",
+      "url": "{{ _.payment_service }}/actuator/health",
+      "headers": [],
+      "body": {}
+    },
+    {
+      "_id": "req_health_inventory_hybrid",
+      "_type": "request",
+      "parentId": "fld_health_hybrid",
+      "name": "Inventory Service — Health",
+      "method": "GET",
+      "url": "{{ _.inventory_service }}/actuator/health",
+      "headers": [],
+      "body": {}
+    },
+    {
+      "_id": "fld_scenario1_hybrid",
+      "_type": "request_group",
+      "parentId": "wrk_hybrid_saga",
+      "name": "✅ Scenario 1 — Happy Path",
+      "description": "Place a valid order (total < 9,999.99).\nExpected async saga flow:\n  HTTP 201 returned immediately (orderStatus=PENDING, sagaState=STARTED)\n  Temporal FulfillmentWorkflow:\n    PENDING → PAYMENT_PROCESSING → INVENTORY_RESERVING → COMPLETED\n    sagaState: STARTED → PAYMENT_PENDING → INVENTORY_PENDING → COMPLETED\n\nMonitor workflow execution at http://localhost:8180"
+    },
+    {
+      "_id": "req_s1_create_order_hybrid",
+      "_type": "request",
+      "parentId": "fld_scenario1_hybrid",
+      "name": "1. Create Order (Happy Path)",
+      "method": "POST",
+      "url": "{{ _.order_service }}/api/orders",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"customerId\": \"customer-001\",\n  \"items\": [\n    {\n      \"productId\":   \"product-001\",\n      \"productName\": \"MacBook Pro 16-inch\",\n      \"quantity\":    1,\n      \"price\":       2499.99\n    },\n    {\n      \"productId\":   \"product-002\",\n      \"productName\": \"iPhone 15 Pro\",\n      \"quantity\":    2,\n      \"price\":       999.99\n    }\n  ]\n}"
+      },
+      "description": "Total = 4,499.97 (< 9,999.99) → Payment APPROVED.\nReturns HTTP 201 immediately with orderStatus=PENDING, sagaState=STARTED.\nCopy the returned orderId into the 'order_id' environment variable, then poll request 2."
+    },
+    {
+      "_id": "req_s1_poll_order_hybrid",
+      "_type": "request",
+      "parentId": "fld_scenario1_hybrid",
+      "name": "2. Poll Order Status",
+      "method": "GET",
+      "url": "{{ _.order_service }}/api/orders/{{ _.order_id }}",
+      "headers": [],
+      "body": {},
+      "description": "Set 'order_id' in the environment first.\nExpected progression (poll until terminal state):\n  sagaState: STARTED → PAYMENT_PENDING → INVENTORY_PENDING → COMPLETED\n  orderStatus: PENDING → PAYMENT_PROCESSING → INVENTORY_RESERVING → COMPLETED"
+    },
+    {
+      "_id": "req_s1_payment_hybrid",
+      "_type": "request",
+      "parentId": "fld_scenario1_hybrid",
+      "name": "3. Check Payment Record",
+      "method": "GET",
+      "url": "{{ _.payment_service }}/api/payments/order/{{ _.order_id }}",
+      "headers": [],
+      "body": {},
+      "description": "Expected Payment status: COMPLETED (written by Temporal PaymentActivity)"
+    },
+    {
+      "_id": "req_s1_inventory_hybrid",
+      "_type": "request",
+      "parentId": "fld_scenario1_hybrid",
+      "name": "4. Check Inventory Reservations",
+      "method": "GET",
+      "url": "{{ _.inventory_service }}/api/inventory/reservations/{{ _.order_id }}",
+      "headers": [],
+      "body": {},
+      "description": "Expected: Two active RESERVED reservations (product-001 x1, product-002 x2).\nReservations are created by Temporal InventoryActivity on the inventory-task-queue."
+    },
+    {
+      "_id": "fld_scenario2_hybrid",
+      "_type": "request_group",
+      "parentId": "wrk_hybrid_saga",
+      "name": "❌ Scenario 2 — Payment Failure",
+      "description": "Order total EXCEEDS 9,999.99 → Payment DECLINED.\nTemporal FulfillmentWorkflow catches the failure:\n  - No compensation needed (nothing was reserved in Inventory)\n  - orderActivity.markSagaFailed() → orderStatus=CANCELLED, sagaState=FAILED\nHTTP 201 still returned immediately; failure is async."
+    },
+    {
+      "_id": "req_s2_create_order_hybrid",
+      "_type": "request",
+      "parentId": "fld_scenario2_hybrid",
+      "name": "1. Create Order (Payment Fail)",
+      "method": "POST",
+      "url": "{{ _.order_service }}/api/orders",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"customerId\": \"customer-002\",\n  \"items\": [\n    {\n      \"productId\":   \"product-001\",\n      \"productName\": \"MacBook Pro 16-inch\",\n      \"quantity\":    5,\n      \"price\":       2499.99\n    }\n  ]\n}"
+      },
+      "description": "Total = 12,499.95 (> 9,999.99) → Payment DECLINED.\nExpected: HTTP 201 immediately. Temporal fails PaymentActivity → no compensation needed → sagaState=FAILED, orderStatus=CANCELLED."
+    },
+    {
+      "_id": "req_s2_poll_order_hybrid",
+      "_type": "request",
+      "parentId": "fld_scenario2_hybrid",
+      "name": "2. Poll Order Status",
+      "method": "GET",
+      "url": "{{ _.order_service }}/api/orders/{{ _.order_id }}",
+      "headers": [],
+      "body": {},
+      "description": "Expected terminal state: sagaState=FAILED, orderStatus=CANCELLED"
+    },
+    {
+      "_id": "req_s2_payment_hybrid",
+      "_type": "request",
+      "parentId": "fld_scenario2_hybrid",
+      "name": "3. Check Payment Record",
+      "method": "GET",
+      "url": "{{ _.payment_service }}/api/payments/order/{{ _.order_id }}",
+      "headers": [],
+      "body": {},
+      "description": "Expected Payment status: FAILED (amount exceeded maximum allowed)"
+    },
+    {
+      "_id": "fld_scenario3_hybrid",
+      "_type": "request_group",
+      "parentId": "wrk_hybrid_saga",
+      "name": "❌ Scenario 3 — Inventory Compensation",
+      "description": "Order a non-existent product → Inventory FAILS after Payment succeeds.\nTemporal FulfillmentWorkflow Compensation:\n  1. updateOrderAndSaga(CANCELLING, COMPENSATING_PAYMENT)\n  2. saga.compensate() → paymentActivity.compensatePayment()  [Temporal-guaranteed]\n  3. markSagaFailed() → orderStatus=CANCELLED, sagaState=FAILED\nHTTP 201 still returned immediately; compensation is async."
+    },
+    {
+      "_id": "req_s3_create_order_hybrid",
+      "_type": "request",
+      "parentId": "fld_scenario3_hybrid",
+      "name": "1. Create Order (Non-Existent Product)",
+      "method": "POST",
+      "url": "{{ _.order_service }}/api/orders",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"customerId\": \"customer-003\",\n  \"items\": [\n    {\n      \"productId\":   \"NONEXISTENT-999\",\n      \"productName\": \"Ghost Product\",\n      \"quantity\":    1,\n      \"price\":       99.99\n    }\n  ]\n}"
+      },
+      "description": "Product does not exist in inventory → InventoryActivity returns failure.\nExpected: HTTP 201 immediately. Temporal: Payment succeeds → Inventory fails → saga.compensate() refunds payment → sagaState=FAILED, orderStatus=CANCELLED."
+    },
+    {
+      "_id": "req_s3_poll_order_hybrid",
+      "_type": "request",
+      "parentId": "fld_scenario3_hybrid",
+      "name": "2. Poll Order Status",
+      "method": "GET",
+      "url": "{{ _.order_service }}/api/orders/{{ _.order_id }}",
+      "headers": [],
+      "body": {},
+      "description": "Expected terminal state: sagaState=FAILED, orderStatus=CANCELLED.\nIntermediate state visible during compensation: orderStatus=CANCELLING, sagaState=COMPENSATING_PAYMENT"
+    },
+    {
+      "_id": "req_s3_payment_hybrid",
+      "_type": "request",
+      "parentId": "fld_scenario3_hybrid",
+      "name": "3. Check Payment Record (Refunded)",
+      "method": "GET",
+      "url": "{{ _.payment_service }}/api/payments/order/{{ _.order_id }}",
+      "headers": [],
+      "body": {},
+      "description": "Expected Payment status: REFUNDED (Temporal saga.compensate() guaranteed execution)"
+    },
+    {
+      "_id": "req_s3_inventory_hybrid",
+      "_type": "request",
+      "parentId": "fld_scenario3_hybrid",
+      "name": "4. Check Inventory Reservations (Empty)",
+      "method": "GET",
+      "url": "{{ _.inventory_service }}/api/inventory/reservations/{{ _.order_id }}",
+      "headers": [],
+      "body": {},
+      "description": "Expected: No reservations (InventoryActivity failed before any reservation was created)"
+    },
+    {
+      "_id": "fld_scenario4_hybrid",
+      "_type": "request_group",
+      "parentId": "wrk_hybrid_saga",
+      "name": "🔄 Scenario 4 — Temporal Retry (Service Outage)",
+      "description": "Demonstrates the key Hybrid resilience property: Order Service accepts orders even when Payment Service is DOWN.\n\nSETUP:\n  docker stop hybrid-payment-service\n\nEXPECTED:\n  - HTTP 201 returned immediately (Order Service unaffected)\n  - Temporal retries PaymentActivity with exponential backoff\n  - sagaState stays at PAYMENT_PENDING while retrying\n\nRECOVERY:\n  docker start hybrid-payment-service\n  → Temporal resumes → order eventually COMPLETED\n\nCheck Temporal UI (http://localhost:8180) to observe retry attempts."
+    },
+    {
+      "_id": "req_s4_create_order_hybrid",
+      "_type": "request",
+      "parentId": "fld_scenario4_hybrid",
+      "name": "1. Create Order (While Payment Service is DOWN)",
+      "method": "POST",
+      "url": "{{ _.order_service }}/api/orders",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"customerId\": \"customer-004\",\n  \"items\": [\n    {\n      \"productId\":   \"product-003\",\n      \"productName\": \"iPad Air 5th Gen\",\n      \"quantity\":    1,\n      \"price\":       749.99\n    }\n  ]\n}"
+      },
+      "description": "⚠️  Run `docker stop hybrid-payment-service` first.\n\nExpected: HTTP 201 immediately (Order Service is healthy — choreography edge is decoupled).\nTemporal FulfillmentWorkflow will retry PaymentActivity until payment-service recovers.\nRestart payment-service to complete the saga."
+    },
+    {
+      "_id": "req_s4_poll_order_hybrid",
+      "_type": "request",
+      "parentId": "fld_scenario4_hybrid",
+      "name": "2. Poll Order Status (Retrying)",
+      "method": "GET",
+      "url": "{{ _.order_service }}/api/orders/{{ _.order_id }}",
+      "headers": [],
+      "body": {},
+      "description": "While payment-service is down: sagaState=PAYMENT_PENDING (Temporal retrying)\nAfter restart: sagaState=COMPLETED, orderStatus=COMPLETED"
+    },
+    {
+      "_id": "fld_scenario5_hybrid",
+      "_type": "request_group",
+      "parentId": "wrk_hybrid_saga",
+      "name": "❌ Scenario 5 — Inventory Shortage",
+      "description": "Product stock has been depleted → InventoryActivity returns failure.\n\n⚠️  SETUP REQUIRED before running this scenario:\nSet availableQuantity = 0 for product-007 directly in the DB:\n  UPDATE inventory_items SET available_quantity = 0 WHERE product_id = 'product-007';\n\nExpected: HTTP 201 immediately. Temporal: Payment succeeds → Inventory fails (out of stock) → saga.compensate() refunds payment → sagaState=FAILED, orderStatus=CANCELLED."
+    },
+    {
+      "_id": "req_s5_create_order_hybrid",
+      "_type": "request",
+      "parentId": "fld_scenario5_hybrid",
+      "name": "1. Create Order (Out-of-Stock Product)",
+      "method": "POST",
+      "url": "{{ _.order_service }}/api/orders",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"customerId\": \"customer-005\",\n  \"items\": [\n    {\n      \"productId\":   \"product-007\",\n      \"productName\": \"Sony WH-1000XM5\",\n      \"quantity\":    1,\n      \"price\":       349.99\n    }\n  ]\n}"
+      },
+      "description": "⚠️  product-007 must have availableQuantity = 0 in the DB before running this.\n\nExpected: HTTP 201 immediately. Temporal: Payment succeeds → InventoryActivity fails (out of stock) → saga.compensate() refunds → sagaState=FAILED, orderStatus=CANCELLED."
+    },
+    {
+      "_id": "req_s5_poll_order_hybrid",
+      "_type": "request",
+      "parentId": "fld_scenario5_hybrid",
+      "name": "2. Poll Order Status",
+      "method": "GET",
+      "url": "{{ _.order_service }}/api/orders/{{ _.order_id }}",
+      "headers": [],
+      "body": {},
+      "description": "Expected terminal state: sagaState=FAILED, orderStatus=CANCELLED"
+    },
+    {
+      "_id": "req_s5_payment_hybrid",
+      "_type": "request",
+      "parentId": "fld_scenario5_hybrid",
+      "name": "3. Check Payment Record (Refunded)",
+      "method": "GET",
+      "url": "{{ _.payment_service }}/api/payments/order/{{ _.order_id }}",
+      "headers": [],
+      "body": {},
+      "description": "Expected Payment status: REFUNDED (Temporal saga.compensate() guaranteed execution)"
+    },
+    {
+      "_id": "fld_order_service_hybrid",
+      "_type": "request_group",
+      "parentId": "wrk_hybrid_saga",
+      "name": "📦 Order Service",
+      "description": "All Order Service REST endpoints — http://localhost:8101\n\nOrderResponse fields:\n  orderStatus: PENDING | PAYMENT_PROCESSING | INVENTORY_RESERVING | COMPLETED | CANCELLING | CANCELLED\n  sagaState:   STARTED | PAYMENT_PENDING | INVENTORY_PENDING | COMPLETED | COMPENSATING_PAYMENT | FAILED"
+    },
+    {
+      "_id": "req_order_all_hybrid",
+      "_type": "request",
+      "parentId": "fld_order_service_hybrid",
+      "name": "List All Orders",
+      "method": "GET",
+      "url": "{{ _.order_service }}/api/orders",
+      "headers": [],
+      "body": {},
+      "description": "Returns all orders with orderStatus and sagaState from the saga_executions table."
+    },
+    {
+      "_id": "req_order_by_id_hybrid",
+      "_type": "request",
+      "parentId": "fld_order_service_hybrid",
+      "name": "Get Order by ID",
+      "method": "GET",
+      "url": "{{ _.order_service }}/api/orders/{{ _.order_id }}",
+      "headers": [],
+      "body": {},
+      "description": "Returns a single order by its UUID. Set 'order_id' in the environment."
+    },
+    {
+      "_id": "req_order_create_single_hybrid",
+      "_type": "request",
+      "parentId": "fld_order_service_hybrid",
+      "name": "Create Order — Single Item",
+      "method": "POST",
+      "url": "{{ _.order_service }}/api/orders",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"customerId\": \"{{ _.customer_id }}\",\n  \"items\": [\n    {\n      \"productId\":   \"product-004\",\n      \"productName\": \"AirPods Pro (2nd Gen)\",\n      \"quantity\":    2,\n      \"price\":       249.99\n    }\n  ]\n}"
+      },
+      "description": "Total = 499.98 → Should complete successfully.\nReturns HTTP 201 immediately. Poll GET /api/orders/{id} to track saga progression."
+    },
+    {
+      "_id": "req_order_create_multi_hybrid",
+      "_type": "request",
+      "parentId": "fld_order_service_hybrid",
+      "name": "Create Order — Multiple Items",
+      "method": "POST",
+      "url": "{{ _.order_service }}/api/orders",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"customerId\": \"{{ _.customer_id }}\",\n  \"items\": [\n    {\n      \"productId\":   \"product-005\",\n      \"productName\": \"Apple Watch Series 9\",\n      \"quantity\":    1,\n      \"price\":       399.99\n    },\n    {\n      \"productId\":   \"product-006\",\n      \"productName\": \"Samsung Galaxy S24\",\n      \"quantity\":    1,\n      \"price\":       999.99\n    },\n    {\n      \"productId\":   \"product-008\",\n      \"productName\": \"Dell XPS 15\",\n      \"quantity\":    1,\n      \"price\":       1799.99\n    }\n  ]\n}"
+      },
+      "description": "Total = 3,199.97 → Multi-item order, should complete successfully."
+    },
+    {
+      "_id": "fld_payment_service_hybrid",
+      "_type": "request_group",
+      "parentId": "wrk_hybrid_saga",
+      "name": "💳 Payment Service",
+      "description": "All Payment Service REST endpoints — http://localhost:8102\n\nNote: Payment processing is now handled by Temporal PaymentActivity on payment-task-queue.\nThese endpoints are read-only (observability)."
+    },
+    {
+      "_id": "req_payment_all_hybrid",
+      "_type": "request",
+      "parentId": "fld_payment_service_hybrid",
+      "name": "List All Payments",
+      "method": "GET",
+      "url": "{{ _.payment_service }}/api/payments",
+      "headers": [],
+      "body": {},
+      "description": "Returns all payment records across all orders."
+    },
+    {
+      "_id": "req_payment_by_order_hybrid",
+      "_type": "request",
+      "parentId": "fld_payment_service_hybrid",
+      "name": "Get Payment by Order ID",
+      "method": "GET",
+      "url": "{{ _.payment_service }}/api/payments/order/{{ _.order_id }}",
+      "headers": [],
+      "body": {},
+      "description": "Returns the payment record associated with a specific orderId."
+    },
+    {
+      "_id": "req_payment_by_id_hybrid",
+      "_type": "request",
+      "parentId": "fld_payment_service_hybrid",
+      "name": "Get Payment by Payment ID",
+      "method": "GET",
+      "url": "{{ _.payment_service }}/api/payments/REPLACE_WITH_PAYMENT_ID",
+      "headers": [],
+      "body": {},
+      "description": "Returns a single payment by its UUID."
+    },
+    {
+      "_id": "fld_inventory_service_hybrid",
+      "_type": "request_group",
+      "parentId": "wrk_hybrid_saga",
+      "name": "🏭 Inventory Service",
+      "description": "All Inventory Service REST endpoints — http://localhost:8103\n\nNote: Stock reservation and release are now handled by Temporal InventoryActivity on inventory-task-queue.\nThese endpoints are read-only (observability)."
+    },
+    {
+      "_id": "req_inventory_all_hybrid",
+      "_type": "request",
+      "parentId": "fld_inventory_service_hybrid",
+      "name": "List All Products & Stock Levels",
+      "method": "GET",
+      "url": "{{ _.inventory_service }}/api/inventory",
+      "headers": [],
+      "body": {},
+      "description": "Returns all 8 seeded products with availableQuantity and reservedQuantity."
+    },
+    {
+      "_id": "req_inventory_reservations_hybrid",
+      "_type": "request",
+      "parentId": "fld_inventory_service_hybrid",
+      "name": "Get Reservations by Order ID",
+      "method": "GET",
+      "url": "{{ _.inventory_service }}/api/inventory/reservations/{{ _.order_id }}",
+      "headers": [],
+      "body": {},
+      "description": "Returns all reservation records for a specific order.\nStatus: RESERVED (active) or RELEASED (compensation applied)"
+    }
+  ]
+}

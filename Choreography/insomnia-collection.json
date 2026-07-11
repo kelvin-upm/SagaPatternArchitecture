@@ -1,0 +1,415 @@
+{
+  "_type": "export",
+  "__export_format": 4,
+  "__export_date": "2026-04-13T13:00:00.000Z",
+  "__export_source": "insomnia.desktop.app",
+  "resources": [
+    {
+      "_id": "wrk_choreography_saga",
+      "_type": "workspace",
+      "name": "Choreography Saga — API Testing",
+      "description": "E-commerce Order Processing using Choreography Saga Pattern.\nServices: Order (8081), Payment (8082), Inventory (8083)\n\nResearch: Resilience Analysis of Choreography vs Orchestration Sagas\nAuthor: Kelvin Wong Chyn Yuan (GS67324), UPM",
+      "scope": "collection"
+    },
+    {
+      "_id": "env_base",
+      "_type": "environment",
+      "parentId": "wrk_choreography_saga",
+      "name": "Base Environment",
+      "data": {
+        "order_service": "http://localhost:8081",
+        "payment_service": "http://localhost:8082",
+        "inventory_service": "http://localhost:8083",
+        "order_id": "",
+        "customer_id": "customer-001"
+      }
+    },
+    {
+      "_id": "fld_health",
+      "_type": "request_group",
+      "parentId": "wrk_choreography_saga",
+      "name": "🏥 Health Checks",
+      "description": "Verify all services are up before running test scenarios."
+    },
+    {
+      "_id": "req_health_order",
+      "_type": "request",
+      "parentId": "fld_health",
+      "name": "Order Service — Health",
+      "method": "GET",
+      "url": "{{ _.order_service }}/actuator/health",
+      "headers": [],
+      "body": {}
+    },
+    {
+      "_id": "req_health_payment",
+      "_type": "request",
+      "parentId": "fld_health",
+      "name": "Payment Service — Health",
+      "method": "GET",
+      "url": "{{ _.payment_service }}/actuator/health",
+      "headers": [],
+      "body": {}
+    },
+    {
+      "_id": "req_health_inventory",
+      "_type": "request",
+      "parentId": "fld_health",
+      "name": "Inventory Service — Health",
+      "method": "GET",
+      "url": "{{ _.inventory_service }}/actuator/health",
+      "headers": [],
+      "body": {}
+    },
+    {
+      "_id": "fld_scenario1",
+      "_type": "request_group",
+      "parentId": "wrk_choreography_saga",
+      "name": "✅ Scenario 1 — Happy Path",
+      "description": "Place a valid order with total < 9,999.99.\nExpected saga flow: PAYMENT_PROCESSING → PAYMENT_PROCESSED → INVENTORY_RESERVED → COMPLETED"
+    },
+    {
+      "_id": "req_s1_create_order",
+      "_type": "request",
+      "parentId": "fld_scenario1",
+      "name": "1. Create Order (Happy Path)",
+      "method": "POST",
+      "url": "{{ _.order_service }}/api/orders",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"customerId\": \"customer-001\",\n  \"items\": [\n    {\n      \"productId\":   \"product-001\",\n      \"productName\": \"MacBook Pro 16-inch\",\n      \"quantity\":    1,\n      \"price\":       2499.99\n    },\n    {\n      \"productId\":   \"product-002\",\n      \"productName\": \"iPhone 15 Pro\",\n      \"quantity\":    2,\n      \"price\":       999.99\n    }\n  ]\n}"
+      },
+      "description": "Total = 4,499.97 (< 9,999.99) → Payment should be APPROVED.\nCopy the returned orderId and set it in the environment variable 'order_id' to use the poll requests below."
+    },
+    {
+      "_id": "req_s1_poll_order",
+      "_type": "request",
+      "parentId": "fld_scenario1",
+      "name": "2. Poll Order Status",
+      "method": "GET",
+      "url": "{{ _.order_service }}/api/orders/{{ _.order_id }}",
+      "headers": [],
+      "body": {},
+      "description": "Set 'order_id' in the environment first.\nExpected status progression:\n  PAYMENT_PROCESSING → PAYMENT_PROCESSED → INVENTORY_RESERVED → COMPLETED"
+    },
+    {
+      "_id": "req_s1_payment",
+      "_type": "request",
+      "parentId": "fld_scenario1",
+      "name": "3. Check Payment Record",
+      "method": "GET",
+      "url": "{{ _.payment_service }}/api/payments/order/{{ _.order_id }}",
+      "headers": [],
+      "body": {},
+      "description": "Expected Payment status: COMPLETED"
+    },
+    {
+      "_id": "req_s1_inventory",
+      "_type": "request",
+      "parentId": "fld_scenario1",
+      "name": "4. Check Inventory Reservations",
+      "method": "GET",
+      "url": "{{ _.inventory_service }}/api/inventory/reservations/{{ _.order_id }}",
+      "headers": [],
+      "body": {},
+      "description": "Expected: Two active reservations (product-001 x1, product-002 x2)"
+    },
+    {
+      "_id": "fld_scenario2",
+      "_type": "request_group",
+      "parentId": "wrk_choreography_saga",
+      "name": "❌ Scenario 2 — Payment Compensation",
+      "description": "Order total EXCEEDS 9,999.99 → Payment is DECLINED.\nOnly 1 compensating step: Order → CANCELLED.\nNo inventory reserved."
+    },
+    {
+      "_id": "req_s2_create_order",
+      "_type": "request",
+      "parentId": "fld_scenario2",
+      "name": "1. Create Order (Payment Fail)",
+      "method": "POST",
+      "url": "{{ _.order_service }}/api/orders",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"customerId\": \"customer-002\",\n  \"items\": [\n    {\n      \"productId\":   \"product-001\",\n      \"productName\": \"MacBook Pro 16-inch\",\n      \"quantity\":    5,\n      \"price\":       2499.99\n    }\n  ]\n}"
+      },
+      "description": "Total = 12,499.95 (> 9,999.99) → Payment DECLINED.\nExpected: payment.failed event emitted → Order → CANCELLED"
+    },
+    {
+      "_id": "req_s2_poll_order",
+      "_type": "request",
+      "parentId": "fld_scenario2",
+      "name": "2. Poll Order Status",
+      "method": "GET",
+      "url": "{{ _.order_service }}/api/orders/{{ _.order_id }}",
+      "headers": [],
+      "body": {},
+      "description": "Expected status: CANCELLED"
+    },
+    {
+      "_id": "req_s2_payment",
+      "_type": "request",
+      "parentId": "fld_scenario2",
+      "name": "3. Check Payment Record",
+      "method": "GET",
+      "url": "{{ _.payment_service }}/api/payments/order/{{ _.order_id }}",
+      "headers": [],
+      "body": {},
+      "description": "Expected Payment status: FAILED"
+    },
+    {
+      "_id": "fld_scenario3",
+      "_type": "request_group",
+      "parentId": "wrk_choreography_saga",
+      "name": "❌ Scenario 3 — Inventory Compensation",
+      "description": "Order a non-existent product → Inventory FAILS.\nCompensation: Payment → REFUNDED, Order → CANCELLED\n(2 compensating steps run in parallel)"
+    },
+    {
+      "_id": "req_s3_create_order",
+      "_type": "request",
+      "parentId": "fld_scenario3",
+      "name": "1. Create Order (Non-Existent Product)",
+      "method": "POST",
+      "url": "{{ _.order_service }}/api/orders",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"customerId\": \"customer-003\",\n  \"items\": [\n    {\n      \"productId\":   \"NONEXISTENT-999\",\n      \"productName\": \"Ghost Product\",\n      \"quantity\":    1,\n      \"price\":       99.99\n    }\n  ]\n}"
+      },
+      "description": "Product does not exist in inventory → inventory.failed will be published.\nExpected: Payment → REFUNDED, Order → CANCELLED"
+    },
+    {
+      "_id": "req_s3_poll_order",
+      "_type": "request",
+      "parentId": "fld_scenario3",
+      "name": "2. Poll Order Status",
+      "method": "GET",
+      "url": "{{ _.order_service }}/api/orders/{{ _.order_id }}",
+      "headers": [],
+      "body": {},
+      "description": "Expected status: CANCELLED"
+    },
+    {
+      "_id": "req_s3_payment",
+      "_type": "request",
+      "parentId": "fld_scenario3",
+      "name": "3. Check Payment Record (Refunded)",
+      "method": "GET",
+      "url": "{{ _.payment_service }}/api/payments/order/{{ _.order_id }}",
+      "headers": [],
+      "body": {},
+      "description": "Expected Payment status: REFUNDED (compensation was triggered by inventory.failed)"
+    },
+    {
+      "_id": "req_s3_inventory",
+      "_type": "request",
+      "parentId": "fld_scenario3",
+      "name": "4. Check Inventory Reservations (Empty)",
+      "method": "GET",
+      "url": "{{ _.inventory_service }}/api/inventory/reservations/{{ _.order_id }}",
+      "headers": [],
+      "body": {},
+      "description": "Expected: No reservations (inventory failed before any reservation was created)"
+    },
+    {
+      "_id": "fld_scenario5",
+      "_type": "request_group",
+      "parentId": "wrk_choreography_saga",
+      "name": "❌ Scenario 5 — Inventory Shortage",
+      "description": "Product stock has been depleted → inventory.failed triggered.\n\n⚠️  SETUP REQUIRED before running this scenario:\nSet availableQuantity = 0 for product-007 directly in the DB:\n  UPDATE inventory_items SET available_quantity = 0 WHERE product_id = 'product-007';"
+    },
+    {
+      "_id": "req_s5_create_order",
+      "_type": "request",
+      "parentId": "fld_scenario5",
+      "name": "1. Create Order (Out-of-Stock Product)",
+      "method": "POST",
+      "url": "{{ _.order_service }}/api/orders",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"customerId\": \"customer-005\",\n  \"items\": [\n    {\n      \"productId\":   \"product-007\",\n      \"productName\": \"Sony WH-1000XM5\",\n      \"quantity\":    1,\n      \"price\":       349.99\n    }\n  ]\n}"
+      },
+      "description": "⚠️  product-007 must have availableQuantity = 0 in the DB before running this.\n\nExpected: inventory.failed → Payment REFUNDED, Order CANCELLED"
+    },
+    {
+      "_id": "req_s5_poll_order",
+      "_type": "request",
+      "parentId": "fld_scenario5",
+      "name": "2. Poll Order Status",
+      "method": "GET",
+      "url": "{{ _.order_service }}/api/orders/{{ _.order_id }}",
+      "headers": [],
+      "body": {},
+      "description": "Expected status: CANCELLED"
+    },
+    {
+      "_id": "req_s5_payment",
+      "_type": "request",
+      "parentId": "fld_scenario5",
+      "name": "3. Check Payment Record (Refunded)",
+      "method": "GET",
+      "url": "{{ _.payment_service }}/api/payments/order/{{ _.order_id }}",
+      "headers": [],
+      "body": {},
+      "description": "Expected Payment status: REFUNDED"
+    },
+    {
+      "_id": "fld_order_service",
+      "_type": "request_group",
+      "parentId": "wrk_choreography_saga",
+      "name": "📦 Order Service",
+      "description": "All Order Service REST endpoints — http://localhost:8081"
+    },
+    {
+      "_id": "req_order_all",
+      "_type": "request",
+      "parentId": "fld_order_service",
+      "name": "List All Orders",
+      "method": "GET",
+      "url": "{{ _.order_service }}/api/orders",
+      "headers": [],
+      "body": {},
+      "description": "Returns all orders with their current saga status."
+    },
+    {
+      "_id": "req_order_by_id",
+      "_type": "request",
+      "parentId": "fld_order_service",
+      "name": "Get Order by ID",
+      "method": "GET",
+      "url": "{{ _.order_service }}/api/orders/{{ _.order_id }}",
+      "headers": [],
+      "body": {},
+      "description": "Returns a single order by its UUID. Set 'order_id' in the environment."
+    },
+    {
+      "_id": "req_order_create_single",
+      "_type": "request",
+      "parentId": "fld_order_service",
+      "name": "Create Order — Single Item",
+      "method": "POST",
+      "url": "{{ _.order_service }}/api/orders",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"customerId\": \"{{ _.customer_id }}\",\n  \"items\": [\n    {\n      \"productId\":   \"product-004\",\n      \"productName\": \"AirPods Pro (2nd Gen)\",\n      \"quantity\":    2,\n      \"price\":       249.99\n    }\n  ]\n}"
+      },
+      "description": "Total = 499.98 → Should complete successfully."
+    },
+    {
+      "_id": "req_order_create_multi",
+      "_type": "request",
+      "parentId": "fld_order_service",
+      "name": "Create Order — Multiple Items",
+      "method": "POST",
+      "url": "{{ _.order_service }}/api/orders",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"customerId\": \"{{ _.customer_id }}\",\n  \"items\": [\n    {\n      \"productId\":   \"product-005\",\n      \"productName\": \"Apple Watch Series 9\",\n      \"quantity\":    1,\n      \"price\":       399.99\n    },\n    {\n      \"productId\":   \"product-006\",\n      \"productName\": \"Samsung Galaxy S24\",\n      \"quantity\":    1,\n      \"price\":       999.99\n    },\n    {\n      \"productId\":   \"product-008\",\n      \"productName\": \"Dell XPS 15\",\n      \"quantity\":    1,\n      \"price\":       1799.99\n    }\n  ]\n}"
+      },
+      "description": "Total = 3,199.97 → Multi-item order, should complete successfully."
+    },
+    {
+      "_id": "fld_payment_service",
+      "_type": "request_group",
+      "parentId": "wrk_choreography_saga",
+      "name": "💳 Payment Service",
+      "description": "All Payment Service REST endpoints — http://localhost:8082"
+    },
+    {
+      "_id": "req_payment_all",
+      "_type": "request",
+      "parentId": "fld_payment_service",
+      "name": "List All Payments",
+      "method": "GET",
+      "url": "{{ _.payment_service }}/api/payments",
+      "headers": [],
+      "body": {},
+      "description": "Returns all payment records across all orders."
+    },
+    {
+      "_id": "req_payment_by_order",
+      "_type": "request",
+      "parentId": "fld_payment_service",
+      "name": "Get Payment by Order ID",
+      "method": "GET",
+      "url": "{{ _.payment_service }}/api/payments/order/{{ _.order_id }}",
+      "headers": [],
+      "body": {},
+      "description": "Returns the payment record associated with a specific orderId."
+    },
+    {
+      "_id": "req_payment_by_id",
+      "_type": "request",
+      "parentId": "fld_payment_service",
+      "name": "Get Payment by Payment ID",
+      "method": "GET",
+      "url": "{{ _.payment_service }}/api/payments/REPLACE_WITH_PAYMENT_ID",
+      "headers": [],
+      "body": {},
+      "description": "Returns a single payment by its UUID."
+    },
+    {
+      "_id": "fld_inventory_service",
+      "_type": "request_group",
+      "parentId": "wrk_choreography_saga",
+      "name": "🏭 Inventory Service",
+      "description": "All Inventory Service REST endpoints — http://localhost:8083"
+    },
+    {
+      "_id": "req_inventory_all",
+      "_type": "request",
+      "parentId": "fld_inventory_service",
+      "name": "List All Products & Stock Levels",
+      "method": "GET",
+      "url": "{{ _.inventory_service }}/api/inventory",
+      "headers": [],
+      "body": {},
+      "description": "Returns all 8 seeded products with availableQuantity and reservedQuantity."
+    },
+    {
+      "_id": "req_inventory_reservations",
+      "_type": "request",
+      "parentId": "fld_inventory_service",
+      "name": "Get Reservations by Order ID",
+      "method": "GET",
+      "url": "{{ _.inventory_service }}/api/inventory/reservations/{{ _.order_id }}",
+      "headers": [],
+      "body": {},
+      "description": "Returns all reservation records for a specific order."
+    }
+  ]
+}

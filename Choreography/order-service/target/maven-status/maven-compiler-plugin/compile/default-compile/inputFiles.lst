@@ -1,0 +1,17 @@
+E:\workspace\Project Proposal\Choreography\order-service\src\main\java\com\saga\order\dto\CreateOrderRequest.java
+E:\workspace\Project Proposal\Choreography\order-service\src\main\java\com\saga\order\event\inbound\PaymentProcessedEvent.java
+E:\workspace\Project Proposal\Choreography\order-service\src\main\java\com\saga\order\event\inbound\InventoryReservedEvent.java
+E:\workspace\Project Proposal\Choreography\order-service\src\main\java\com\saga\order\listener\OrderEventListener.java
+E:\workspace\Project Proposal\Choreography\order-service\src\main\java\com\saga\order\domain\Order.java
+E:\workspace\Project Proposal\Choreography\order-service\src\main\java\com\saga\order\event\inbound\InventoryFailedEvent.java
+E:\workspace\Project Proposal\Choreography\order-service\src\main\java\com\saga\order\event\outbound\OrderCreatedEvent.java
+E:\workspace\Project Proposal\Choreography\order-service\src\main\java\com\saga\order\config\KafkaConfig.java
+E:\workspace\Project Proposal\Choreography\order-service\src\main\java\com\saga\order\domain\OrderStatus.java
+E:\workspace\Project Proposal\Choreography\order-service\src\main\java\com\saga\order\domain\OrderItem.java
+E:\workspace\Project Proposal\Choreography\order-service\src\main\java\com\saga\order\repository\OrderRepository.java
+E:\workspace\Project Proposal\Choreography\order-service\src\main\java\com\saga\order\controller\OrderController.java
+E:\workspace\Project Proposal\Choreography\order-service\src\main\java\com\saga\order\service\OrderService.java
+E:\workspace\Project Proposal\Choreography\order-service\src\main\java\com\saga\order\event\inbound\PaymentFailedEvent.java
+E:\workspace\Project Proposal\Choreography\order-service\src\main\java\com\saga\order\dto\OrderItemRequest.java
+E:\workspace\Project Proposal\Choreography\order-service\src\main\java\com\saga\order\OrderServiceApplication.java
+E:\workspace\Project Proposal\Choreography\order-service\src\main\java\com\saga\order\dto\OrderResponse.java
